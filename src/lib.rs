@@ -103,7 +103,7 @@ impl<const C: usize> PacketParser<C> {
         }
 
         let mut data: [u8; MAX_PACKET_LENGTH] = [0; MAX_PACKET_LENGTH];
-        for c in data.iter_mut() {
+        for c in data.iter_mut().take(len) {
             *c = self.buf.pop_front().unwrap_or(0);
         }
 
@@ -321,6 +321,29 @@ mod tests {
     use super::RcChannels;
 
     #[test]
+    fn preserves_the_next_frame_at_every_read_boundary() {
+        let frame = [0xc8, 12, 0x14, 71, 75, 98, 252, 0, 2, 3, 80, 95, 5, 0x3a];
+        for split in 0..=frame.len() {
+            let mut parser = PacketParser::<1024>::new();
+            parser.push_bytes(&frame);
+            parser.push_bytes(&frame[..split]);
+            assert!(matches!(
+                parser.next_packet(),
+                Some(Ok((_, Packet::LinkStatistics(_))))
+            ));
+            if split < frame.len() {
+                assert!(parser.next_packet().is_none());
+            }
+            parser.push_bytes(&frame[split..]);
+            assert!(matches!(
+                parser.next_packet(),
+                Some(Ok((_, Packet::LinkStatistics(_))))
+            ));
+            assert!(parser.next_packet().is_none());
+        }
+    }
+
+    #[test]
     fn test_parse_next_packet() {
         let mut parser = PacketParser::<1024>::new();
 
@@ -329,16 +352,16 @@ mod tests {
 
         // Sync
         parser.push_bytes(&[addr as u8]);
-        assert!(matches!(parser.next_packet(), None));
+        assert!(parser.next_packet().is_none());
         // Len
         parser.push_bytes(&[24]);
-        assert!(matches!(parser.next_packet(), None));
+        assert!(parser.next_packet().is_none());
         // Type
         parser.push_bytes(&[typ as u8]);
-        assert!(matches!(parser.next_packet(), None));
+        assert!(parser.next_packet().is_none());
         // Payload
         parser.push_bytes(&[0; 22]);
-        assert!(matches!(parser.next_packet(), None));
+        assert!(parser.next_packet().is_none());
         // Checksum
         parser.push_bytes(&[239]);
 
@@ -353,7 +376,7 @@ mod tests {
             }
             Some(Err(e)) => panic!("Packet expected instead of an error: {}", e),
         }
-        assert!(matches!(parser.next_packet(), None));
+        assert!(parser.next_packet().is_none());
     }
 
     #[test]
@@ -364,16 +387,16 @@ mod tests {
 
         // Sync
         parser.push_bytes(&[addr as u8]);
-        assert!(matches!(parser.next_packet(), None));
+        assert!(parser.next_packet().is_none());
         // Len
         parser.push_bytes(&[24]);
-        assert!(matches!(parser.next_packet(), None));
+        assert!(parser.next_packet().is_none());
         // Type
         parser.push_bytes(&[PacketType::RcChannelsPacked as u8]);
-        assert!(matches!(parser.next_packet(), None));
+        assert!(parser.next_packet().is_none());
         // Payload
         parser.push_bytes(&[0; 22]);
-        assert!(matches!(parser.next_packet(), None));
+        assert!(parser.next_packet().is_none());
         // Checksum
         parser.push_bytes(&[42]);
 
@@ -389,7 +412,7 @@ mod tests {
                 )
             }
         }
-        assert!(matches!(parser.next_packet(), None));
+        assert!(parser.next_packet().is_none());
     }
 
     #[test]
@@ -400,7 +423,7 @@ mod tests {
 
         // Sync
         parser.push_bytes(&[addr as u8]);
-        assert!(matches!(parser.next_packet(), None));
+        assert!(parser.next_packet().is_none());
         // Len
         parser.push_bytes(&[0]);
         match parser.next_packet() {
@@ -409,7 +432,7 @@ mod tests {
                 assert_eq!(e, PacketError::InvalidLength { len: 0 })
             }
         }
-        assert!(matches!(parser.next_packet(), None));
+        assert!(parser.next_packet().is_none());
     }
 
     #[test]
@@ -420,7 +443,7 @@ mod tests {
 
         // Sync
         parser.push_bytes(&[addr as u8]);
-        assert!(matches!(parser.next_packet(), None));
+        assert!(parser.next_packet().is_none());
         // Len
         parser.push_bytes(&[62]);
         // Type
@@ -435,7 +458,7 @@ mod tests {
                 assert_eq!(e, PacketError::UnknownType { raw_type: 0xff })
             }
         }
-        assert!(matches!(parser.next_packet(), None));
+        assert!(parser.next_packet().is_none());
     }
 
     #[test]
@@ -444,7 +467,7 @@ mod tests {
 
         // Sync
         parser.push_bytes(&[0xc8]);
-        assert!(matches!(parser.next_packet(), None));
+        assert!(parser.next_packet().is_none());
         // Len
         parser.push_bytes(&[63]);
         match parser.next_packet() {
@@ -453,7 +476,7 @@ mod tests {
                 assert_eq!(e, PacketError::InvalidLength { len: 63 })
             }
         }
-        assert!(matches!(parser.next_packet(), None));
+        assert!(parser.next_packet().is_none());
     }
 
     #[test]
